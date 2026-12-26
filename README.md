@@ -54,3 +54,29 @@ Di Discord Developer Portal:
 source .venv/bin/activate
 python3 bot.py
 ```
+
+## Auto Deploy di VPS (Ubuntu/Debian)
+
+### Cara 1: Setup pertama kali langsung di VPS
+```bash
+curl -fsSL https://raw.githubusercontent.com/teguh2910/gacha-bot/main/deploy.sh -o deploy.sh
+DISCORD_TOKEN="token_bot_kamu" bash deploy.sh
+```
+Atau jalankan tanpa `DISCORD_TOKEN` dulu, nanti script membuat `.env` agar kamu isi manual lewat `nano ~/gacha-bot/.env`, lalu jalankan ulang `bash ~/gacha-bot/deploy.sh`.
+
+Perintah monitoring systemd:
+```bash
+sudo systemctl status gacha-bot
+sudo journalctl -u gacha-bot -f
+sudo systemctl restart gacha-bot
+```
+
+### Cara 2: Auto Deploy setiap `git push` (GitHub Actions)
+Di GitHub repo → **Settings → Secrets and variables → Actions**, tambahkan:
+- `VPS_HOST` — IP/domain VPS
+- `VPS_USER` — user SSH (misal `ubuntu` atau `root`)
+- `VPS_SSH_KEY` — private key SSH
+- `VPS_PORT` *(opsional)* — default `22`
+- `VPS_APP_DIR` *(opsional)* — default `$HOME/gacha-bot`
+
+Setiap push ke branch `main`, workflow [.github/workflows/deploy.yml](.github/workflows/deploy.yml) akan otomatis menjalankan `deploy.sh` di VPS (pull kode terbaru, update dependensi, dan restart service).
