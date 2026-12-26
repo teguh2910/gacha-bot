@@ -57,7 +57,6 @@ python3 bot.py
 
 ## Auto Deploy di VPS (Ubuntu/Debian)
 
-### Cara 1: Setup pertama kali langsung di VPS
 ```bash
 curl -fsSL https://raw.githubusercontent.com/teguh2910/gacha-bot/main/deploy.sh -o deploy.sh
 DISCORD_TOKEN="token_bot_kamu" bash deploy.sh
@@ -71,12 +70,7 @@ sudo journalctl -u gacha-bot -f
 sudo systemctl restart gacha-bot
 ```
 
-### Cara 2: Auto Deploy setiap `git push` (GitHub Actions)
-Di GitHub repo → **Settings → Secrets and variables → Actions**, tambahkan:
-- `VPS_HOST` — IP/domain VPS
-- `VPS_USER` — user SSH (misal `ubuntu` atau `root`)
-- `VPS_SSH_KEY` — private key SSH
-- `VPS_PORT` *(opsional)* — default `22`
-- `VPS_APP_DIR` *(opsional)* — default `$HOME/gacha-bot`
-
-Setiap push ke branch `main`, workflow [.github/workflows/deploy.yml](.github/workflows/deploy.yml) akan otomatis menjalankan `deploy.sh` di VPS (pull kode terbaru, update dependensi, dan restart service).
+Untuk update versi terbaru di VPS nanti, cukup jalankan ulang:
+```bash
+bash ~/gacha-bot/deploy.sh
+```
