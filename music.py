@@ -95,10 +95,28 @@ def _build_ytdl_options(*, playlist: bool = False) -> dict:
     return opts
 
 
+def _is_bot_block_error(exc: Exception) -> bool:
+    msg = str(exc).lower()
+    return (
+        "sign in to confirm" in msg
+        or "not a bot" in msg
+        or "http error 403" in msg
+    )
+
+
 def _extract_track_sync(query: str, requester: discord.abc.User) -> Track:
     """Ekstrak info audio dari URL atau kata kunci pencarian (dijalankan di executor)."""
     with yt_dlp.YoutubeDL(_build_ytdl_options(playlist=False)) as client:
-        info = client.extract_info(query, download=False)
+        try:
+            info = client.extract_info(query, download=False)
+        except Exception as exc:
+            # Fallback otomatis ke SoundCloud jika IP VPS diblokir bot check YouTube
+            is_url = query.strip().lower().startswith(("http://", "https://"))
+            if not is_url and _is_bot_block_error(exc):
+                print(f"[Fallback] YouTube diblokir ({exc}), mencari di SoundCloud: {query}")
+                info = client.extract_info(f"scsearch1:{query}", download=False)
+            else:
+                raise
     if info is None:
         raise ValueError("Lagu tidak ditemukan.")
 
@@ -112,19 +130,19 @@ def _extract_track_sync(query: str, requester: discord.abc.User) -> Track:
     if not stream_url:
         raise ValueError("Gagal mendapatkan URL stream audio.")
 
-    raw_headers = info.get("http_headers") or {}
-    http_headers = {str(k): str(v) for k, v in raw_headers.items()}
+        raw_headers = info.get("http_headers") or {}
+        http_headers = {str(k): str(v) for k, v in raw_headers.items()}
 
-    return Track(
-        title=info.get("title") or "Tanpa Judul",
-        webpage_url=info.get("webpage_url") or query,
-        stream_url=stream_url,
-        duration=info.get("duration"),
-        thumbnail=info.get("thumbnail"),
-        requester=requester,
-        source_query=query,
-        http_headers=http_headers,
-    )
+        return Track(
+            title=info.get("title") or "Tanpa Judul",
+            webpage_url=info.get("webpage_url") or query,
+            stream_url=stream_url,
+            duration=info.get("duration"),
+            thumbnail=info.get("thumbnail"),
+            requester=requester,
+            source_query=query,
+            http_headers=http_headers,
+        )
 
 
 def _is_playlist_url(query: str) -> bool:
