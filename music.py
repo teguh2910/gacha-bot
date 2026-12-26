@@ -130,19 +130,19 @@ def _extract_track_sync(query: str, requester: discord.abc.User) -> Track:
     if not stream_url:
         raise ValueError("Gagal mendapatkan URL stream audio.")
 
-        raw_headers = info.get("http_headers") or {}
-        http_headers = {str(k): str(v) for k, v in raw_headers.items()}
+    raw_headers = info.get("http_headers") or {}
+    http_headers = {str(k): str(v) for k, v in raw_headers.items()}
 
-        return Track(
-            title=info.get("title") or "Tanpa Judul",
-            webpage_url=info.get("webpage_url") or query,
-            stream_url=stream_url,
-            duration=info.get("duration"),
-            thumbnail=info.get("thumbnail"),
-            requester=requester,
-            source_query=query,
-            http_headers=http_headers,
-        )
+    return Track(
+        title=info.get("title") or "Tanpa Judul",
+        webpage_url=info.get("webpage_url") or query,
+        stream_url=stream_url,
+        duration=info.get("duration"),
+        thumbnail=info.get("thumbnail"),
+        requester=requester,
+        source_query=query,
+        http_headers=http_headers,
+    )
 
 
 def _is_playlist_url(query: str) -> bool:
