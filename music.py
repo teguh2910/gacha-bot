@@ -5,6 +5,7 @@ import audioop
 from collections import deque
 from dataclasses import dataclass, field
 import math
+import os
 import shlex
 import struct
 import subprocess
@@ -71,9 +72,33 @@ class Track:
         return f"{minutes}:{seconds:02d}"
 
 
+# Opsional: file cookies YouTube (berguna di VPS agar tidak kena blokir bot)
+DEFAULT_COOKIES_PATH = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "cookies.txt"
+)
+
+
+def _get_cookies_file() -> Optional[str]:
+    env_path = os.getenv("YTDLP_COOKIES_FILE", "").strip()
+    if env_path and os.path.isfile(env_path):
+        return env_path
+    if os.path.isfile(DEFAULT_COOKIES_PATH):
+        return DEFAULT_COOKIES_PATH
+    return None
+
+
+def _build_ytdl_options(*, playlist: bool = False) -> dict:
+    opts = dict(YTDL_PLAYLIST_OPTIONS if playlist else YTDL_OPTIONS)
+    cookies_file = _get_cookies_file()
+    if cookies_file:
+        opts["cookiefile"] = cookies_file
+    return opts
+
+
 def _extract_track_sync(query: str, requester: discord.abc.User) -> Track:
     """Ekstrak info audio dari URL atau kata kunci pencarian (dijalankan di executor)."""
-    info = ytdl.extract_info(query, download=False)
+    with yt_dlp.YoutubeDL(_build_ytdl_options(playlist=False)) as client:
+        info = client.extract_info(query, download=False)
     if info is None:
         raise ValueError("Lagu tidak ditemukan.")
 
@@ -123,7 +148,8 @@ def _extract_playlist_sync(
     query: str, requester: discord.abc.User
 ) -> tuple[list[Track], Optional[str], int]:
     """Ekstrak daftar lagu dari URL playlist secara flat agar cepat."""
-    info = ytdl_playlist.extract_info(query, download=False)
+    with yt_dlp.YoutubeDL(_build_ytdl_options(playlist=True)) as client:
+        info = client.extract_info(query, download=False)
     if info is None:
         raise ValueError("Playlist tidak ditemukan.")
 
@@ -232,6 +258,11 @@ class YTDLPPipeSource(discord.AudioSource):
         self._start_with_fallback()
 
     def _spawn(self, extra_args: list[str]) -> tuple[subprocess.Popen, subprocess.Popen]:
+        cookies_args: list[str] = []
+        cookies_file = _get_cookies_file()
+        if cookies_file:
+            cookies_args = ["--cookies", cookies_file]
+
         ytdl_proc = subprocess.Popen(
             [
                 sys.executable,
@@ -243,6 +274,7 @@ class YTDLPPipeSource(discord.AudioSource):
                 "--no-check-certificates",
                 "--retries",
                 "3",
+                *cookies_args,
                 *extra_args,
                 "-o",
                 "-",
