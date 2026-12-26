@@ -4,6 +4,7 @@ import asyncio
 import audioop
 from collections import deque
 from dataclasses import dataclass, field
+import json
 import math
 import os
 import shlex
@@ -11,6 +12,7 @@ import struct
 import subprocess
 import sys
 from typing import Deque, Optional
+import urllib.request
 
 import discord
 from discord import app_commands
@@ -202,6 +204,61 @@ def _extract_playlist_sync(
         raise ValueError("Tidak ada lagu valid di dalam playlist tersebut.")
 
     return tracks, playlist_title, total_found
+
+
+def _fetch_top_indonesia_sync(
+    limit: int, requester: discord.abc.User
+) -> list[Track]:
+    """Ambil daftar Top Songs Indonesia real-time dari iTunes RSS publik."""
+    url = f"https://itunes.apple.com/id/rss/topsongs/limit={limit}/json"
+    req = urllib.request.Request(url, headers={"User-Agent": "GachaMusicBot/1.0"})
+    with urllib.request.urlopen(req, timeout=10) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+
+    entries = data.get("feed", {}).get("entry", [])
+    if not isinstance(entries, list) or not entries:
+        raise ValueError("Daftar Top Songs Indonesia tidak tersedia saat ini.")
+
+    tracks: list[Track] = []
+    for entry in entries[:limit]:
+        name = (entry.get("im:name") or {}).get("label") or ""
+        artist = (entry.get("im:artist") or {}).get("label") or ""
+        if not name:
+            continue
+        display_title = f"{artist} - {name}" if artist else name
+        link_info = entry.get("link")
+        page_url = ""
+        if isinstance(link_info, list) and link_info:
+            page_url = (link_info[0].get("attributes") or {}).get("href") or ""
+        elif isinstance(link_info, dict):
+            page_url = (link_info.get("attributes") or {}).get("href") or ""
+        images = entry.get("im:image") or []
+        thumb = None
+        if isinstance(images, list) and images:
+            thumb = images[-1].get("label")
+        tracks.append(
+            Track(
+                title=display_title,
+                webpage_url=page_url or display_title,
+                stream_url="",
+                duration=None,
+                thumbnail=thumb,
+                requester=requester,
+                source_query=display_title,
+            )
+        )
+    if not tracks:
+        raise ValueError("Tidak ada lagu valid di chart Top Songs Indonesia.")
+    return tracks
+
+
+async def fetch_top_indonesia(
+    limit: int, requester: discord.abc.User
+) -> list[Track]:
+    loop = asyncio.get_running_loop()
+    return await loop.run_in_executor(
+        None, _fetch_top_indonesia_sync, limit, requester
+    )
 
 
 async def fetch_track(query: str, requester: discord.abc.User) -> Track:
@@ -540,10 +597,15 @@ class MusicCog(commands.Cog):
                 return
 
             next_track = state.queue.popleft()
+            lookup_query = (
+                next_track.source_query
+                if (not next_track.stream_url and next_track.source_query)
+                else next_track.webpage_url
+            )
             try:
-                # Ambil ulang stream URL agar tetap valid (dan wajib untuk item playlist)
+                # Ambil ulang stream URL agar tetap valid (dan wajib untuk item playlist/topid)
                 next_track = await fetch_track(
-                    next_track.webpage_url, next_track.requester
+                    lookup_query, next_track.requester
                 )
             except Exception as exc:
                 if not next_track.stream_url:
@@ -879,6 +941,78 @@ class MusicCog(commands.Cog):
         random.shuffle(items)
         state.queue = deque(items)
         await interaction.response.send_message("Antrian berhasil diacak!")
+
+    @app_commands.command(
+        name="topid", description="Putar daftar lagu Top Indonesia saat ini."
+    )
+    @app_commands.describe(jumlah="Jumlah lagu Top Indonesia yang dimasukkan (1-25, default 10)")
+    async def topid(
+        self,
+        interaction: discord.Interaction,
+        jumlah: app_commands.Range[int, 1, 25] = 10,
+    ) -> None:
+        await interaction.response.defer()
+        vc = await self.ensure_voice(interaction)
+        if vc is None or interaction.guild is None:
+            return
+
+        state = self.get_state(interaction.guild.id)
+        state.text_channel = interaction.channel
+
+        try:
+            tracks = await fetch_top_indonesia(int(jumlah), interaction.user)
+        except Exception as exc:
+            await interaction.followup.send(
+                f"Gagal mengambil chart Top Indonesia: `{exc}`", ephemeral=True
+            )
+            return
+
+        first_to_play: Optional[Track] = None
+        async with state.lock:
+            is_busy = vc.is_playing() or vc.is_paused() or state.current is not None
+            if is_busy:
+                state.queue.extend(tracks)
+            else:
+                first_to_play = tracks[0]
+                state.queue.extend(tracks[1:])
+
+        if first_to_play is not None:
+            try:
+                first_to_play = await fetch_track(
+                    first_to_play.source_query, first_to_play.requester
+                )
+            except Exception as exc:
+                await interaction.followup.send(
+                    f"Chart Top Indonesia ditemukan, tetapi gagal memutar lagu pertama (**{first_to_play.title}**): `{exc}`",
+                    ephemeral=True,
+                )
+                return
+
+            async with state.lock:
+                state.current = first_to_play
+                self.cancel_idle_timer(state)
+                self._start_audio(interaction.guild, vc, state, first_to_play)
+
+        preview_lines = [
+            f"**{idx}.** {t.title}" for idx, t in enumerate(tracks[:10], start=1)
+        ]
+        if len(tracks) > 10:
+            preview_lines.append(f"... dan {len(tracks) - 10} lagu lainnya.")
+
+        embed = discord.Embed(
+            title=f"Top {len(tracks)} Lagu Indonesia",
+            description="\n".join(preview_lines),
+            color=discord.Color.red(),
+        )
+        if first_to_play is not None:
+            embed.add_field(
+                name="Sedang Memutar",
+                value=f"[{first_to_play.title}]({first_to_play.webpage_url}) "
+                f"(`{first_to_play.format_duration()}`)",
+                inline=False,
+            )
+        embed.set_footer(text="Sumber chart: Apple Music / iTunes Indonesia")
+        await interaction.followup.send(embed=embed)
 
     @app_commands.command(
         name="testaudio", description="Putar nada beep 440Hz selama 3 detik untuk tes suara."

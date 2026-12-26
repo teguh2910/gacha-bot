@@ -5,6 +5,7 @@ Bot Discord untuk memutar musik di voice channel menggunakan `discord.py`, `yt-d
 ## Fitur
 
 - `/play <query>` — Putar lagu atau playlist (URL YouTube playlist / video / pencarian judul, maks. 50 lagu per playlist)
+- `/topid [jumlah]` — Putar daftar lagu Top Indonesia saat ini (1–25 lagu, default 10)
 - `/pause` — Jeda lagu
 - `/resume` — Lanjutkan lagu
 - `/skip` — Lewati lagu saat ini
